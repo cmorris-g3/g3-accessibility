@@ -28,6 +28,7 @@ export interface FindingsFile {
   sop_version: string;
   model: string;
   findings: Finding[];
+  third_party?: Array<Finding & { third_party: { vendor: string; filter_id: string; reason: string } }>;
 }
 
 export interface Manifest {

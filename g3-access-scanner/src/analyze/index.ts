@@ -146,9 +146,10 @@ export async function analyze(runDir: string): Promise<void> {
     severityResolved.push({ ...f, severity });
   }
 
-  const { kept, filtered } = applyNoiseFilters(severityResolved);
+  const { kept, filtered, thirdParty } = applyNoiseFilters(severityResolved);
 
   attachFingerprints(kept);
+  attachFingerprints(thirdParty);
 
   const findingsFile: FindingsFile = {
     run_id: manifest.run_id,
@@ -157,6 +158,7 @@ export async function analyze(runDir: string): Promise<void> {
     sop_version: '0.2',
     model: 'claude-opus-4-7',
     findings: kept,
+    third_party: thirdParty,
   };
 
   await writeFile(
@@ -164,7 +166,7 @@ export async function analyze(runDir: string): Promise<void> {
     JSON.stringify(findingsFile, null, 2),
     'utf8',
   );
-  console.log(`[analyze] Wrote findings.json (${kept.length} findings, ${filtered.length} filtered).`);
+  console.log(`[analyze] Wrote findings.json (${kept.length} findings, ${filtered.length} filtered, ${thirdParty.length} third-party).`);
 
   const summary = await tryReadJson<Summary>(join(runDir, 'summary.json'));
   const probesRun = summary?.probes_enabled ?? [];

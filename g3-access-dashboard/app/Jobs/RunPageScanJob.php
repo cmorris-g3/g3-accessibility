@@ -82,7 +82,7 @@ class RunPageScanJob implements ShouldQueue
             $payload = json_decode((string) file_get_contents($findingsPath), true, flags: JSON_THROW_ON_ERROR);
             $findings = $payload['findings'] ?? [];
 
-            $this->reconcile($scan, $findings);
+            $this->reconcile($scan, $findings, $payload['third_party'] ?? []);
 
             $duration = (int) round((microtime(true) - $t0) * 1000);
             $scan->update([
@@ -137,10 +137,15 @@ class RunPageScanJob implements ShouldQueue
         }
     }
 
-    private function reconcile(Scan $scan, array $findings): void
+    private function reconcile(Scan $scan, array $findings, array $thirdParty = []): void
     {
         $normalizedUrl = UrlNormalizer::normalize($scan->url) ?? $scan->url;
         $seenFingerprints = [];
+
+        $findings = array_merge(
+            $findings,
+            array_map(fn ($f) => $f + ['__third_party' => true], $thirdParty),
+        );
 
         DB::transaction(function () use ($scan, $findings, $normalizedUrl, &$seenFingerprints) {
             foreach ($findings as $f) {
@@ -169,6 +174,12 @@ class RunPageScanJob implements ShouldQueue
                     'last_seen_scan_id' => $scan->id,
                 ];
 
+                $thirdPartyIgnore = ! empty($f['__third_party']) ? [
+                    'status' => 'ignored',
+                    'ignored_at' => now(),
+                    'ignored_reason' => 'Third-party widget ('.($f['third_party']['vendor'] ?? 'unknown').'): not site code',
+                ] : null;
+
                 if (! $existing) {
                     $finding = Finding::create(array_merge($common, [
                         'license_id' => $scan->license_id,
@@ -176,7 +187,10 @@ class RunPageScanJob implements ShouldQueue
                         'url' => $normalizedUrl,
                         'first_seen_scan_id' => $scan->id,
                         'status' => 'open',
-                    ]));
+                    ], $thirdPartyIgnore ?? []));
+                } elseif ($thirdPartyIgnore && $existing->status !== 'ignored') {
+                    $existing->fill(array_merge($common, $thirdPartyIgnore, ['resolved_at' => null]))->save();
+                    $finding = $existing;
                 } else {
                     if ($existing->status === 'resolved') {
                         $existing->fill($common);

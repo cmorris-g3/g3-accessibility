@@ -52,13 +52,53 @@ class RunPageScanJobReconcileTest extends TestCase
      * scanner subprocess. Mirrors the path RunPageScanJob::handle takes after
      * loading findings.json from disk.
      */
-    private function reconcile(Scan $scan, array $findings): void
+    private function reconcile(Scan $scan, array $findings, array $thirdParty = []): void
     {
         $job = new RunPageScanJob($scan->id);
         $reflect = new ReflectionClass($job);
         $method = $reflect->getMethod('reconcile');
         $method->setAccessible(true);
-        $method->invoke($job, $scan, $findings);
+        $method->invoke($job, $scan, $findings, $thirdParty);
+    }
+
+    private function accessibePayload(string $fp, string $url): array
+    {
+        return $this->findingPayload('region', $fp, $url, 'moderate') + [
+            'third_party' => ['vendor' => 'accessiBe', 'filter_id' => 'accessibe-overlay-markup', 'reason' => 'x'],
+        ];
+    }
+
+    public function test_third_party_finding_is_stored_ignored_with_vendor_reason(): void
+    {
+        $license = $this->internalLicense();
+        $url = 'https://www.example.com/';
+        $scan = $this->makeScan($license->id, $url);
+
+        $this->reconcile($scan, [$this->findingPayload('image-alt', 'fp-site', $url)], [$this->accessibePayload('fp-acsb', $url)]);
+
+        $this->assertSame('open', Finding::where('fingerprint', 'fp-site')->value('status'));
+        $tp = Finding::where('fingerprint', 'fp-acsb')->first();
+        $this->assertSame('ignored', $tp->status);
+        $this->assertSame('Third-party widget (accessiBe): not site code', $tp->ignored_reason);
+    }
+
+    public function test_existing_open_finding_reclassified_as_third_party_and_manual_ignore_kept(): void
+    {
+        $license = $this->internalLicense();
+        $url = 'https://www.example.com/';
+        $scan1 = $this->makeScan($license->id, $url);
+        $this->reconcile($scan1, [
+            $this->findingPayload('region', 'fp-open', $url, 'moderate'),
+            $this->findingPayload('region', 'fp-manual', $url, 'moderate'),
+        ]);
+        Finding::where('fingerprint', 'fp-manual')->update(['status' => 'ignored', 'ignored_reason' => 'manual']);
+
+        $scan2 = $this->makeScan($license->id, $url);
+        $this->reconcile($scan2, [], [$this->accessibePayload('fp-open', $url), $this->accessibePayload('fp-manual', $url)]);
+
+        $this->assertSame('ignored', Finding::where('fingerprint', 'fp-open')->value('status'));
+        $this->assertSame('manual', Finding::where('fingerprint', 'fp-manual')->value('ignored_reason'));
+        $this->assertSame(2, FindingOccurrence::where('url', $url)->count(), 'third-party fingerprints are seen, not resolved-stale');
     }
 
     public function test_same_fingerprint_on_two_urls_creates_one_finding_with_two_occurrences(): void

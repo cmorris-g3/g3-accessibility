@@ -55,7 +55,10 @@ export async function runTextSpacing(
         const cs = getComputedStyle(el);
         if (cs.overflow === 'visible' && cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
 
-        const horizOverflow = el.scrollWidth > el.clientWidth + 2;
+        const isCarouselViewport = el.matches(
+          '.slick-list, .swiper, .swiper-container, .owl-stage-outer, .flickity-viewport, .splide__track, .glide__track',
+        );
+        const horizOverflow = !isCarouselViewport && el.scrollWidth > el.clientWidth + 2;
         const vertOverflow = el.scrollHeight > el.clientHeight + 2;
         if (!horizOverflow && !vertOverflow) continue;
 

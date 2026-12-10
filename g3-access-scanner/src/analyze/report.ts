@@ -183,6 +183,10 @@ export function renderReport(
       return acc;
     }, {} as Record<string, number>);
     for (const [id, count] of Object.entries(byFilter)) {
+      if (id === 'accessibe-overlay-markup') {
+        lines.push(`| Third-party widget (accessiBe) | \`${id}\` | ${count} | Markup injected by the accessiBe widget, not site code. |`);
+        continue;
+      }
       lines.push(`| SOP | \`${id}\` | ${count} | See \`audit-sop/known-noise.md\`. |`);
     }
   }
